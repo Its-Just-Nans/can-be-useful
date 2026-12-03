@@ -12,16 +12,17 @@ output_folders=("dist" "public")
 # Loop through each element in the array
 for project in "${projects[@]}"; do
     echo "building $project"
+    date +"%Y-%m-%dT%H:%M:%S%z"
     if [ ! -d "$project" ]; then
         echo "No project folder '$project'"
         continue
     fi
     pushd "$project" || exit 1
     if [ -e "build.sh" ]; then
-        ./build.sh
+        time ./build.sh
     elif [ -f "package.json" ]; then
-        npm install --force
-        npm run build
+        time npm install --force
+        time npm run build
     else
         # copy all
         mkdir -p dist/
@@ -42,5 +43,5 @@ done
 
 python -m pip install -U indexage
 cd dist/ || exit 1
-python -m indexage . --skip-exists --link https://github.com/Its-Just-Nans/can-be-useful/tree/main/
+python -m indexage . --skip-exists --link https://github.com/Its-Just-Nans/can-be-useful/tree/main/ || exit 1
 cd ..|| exit 1
