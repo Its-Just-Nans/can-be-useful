@@ -1,0 +1,184 @@
+
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NFC Demo</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 32px 16px; font: 15px Arial, sans-serif; color: #222; background: #f5f5f5; }
+  main { max-width: 520px; margin: 40px auto; padding: 24px; background: white; border: 1px solid #e5e5e5; border-radius: 12px; }
+  h1 { margin: 0 0 20px; font-size: 24px; }
+  h2 { margin: 24px 0 10px; font-size: 17px; }
+  textarea, input { width: 100%; padding: 11px; border: 1px solid #ccc; border-radius: 7px; font: inherit; }
+  textarea { min-height: 90px; resize: vertical; }
+  button { padding: 10px 14px; border: 0; border-radius: 7px; background: #222; color: white; font: inherit; cursor: pointer; }
+  button:disabled { opacity: .5; cursor: default; }
+  .row { display: flex; gap: 8px; margin-top: 9px; }
+  .row button { flex: 1; }
+  #status { margin-top: 16px; color: #555; overflow-wrap: anywhere; }
+  #results { margin-top: 12px; }
+  .record { padding: 12px 0; border-top: 1px solid #eee; }
+  .record strong { display: block; margin-bottom: 6px; }
+  .record pre { white-space: pre-wrap; overflow-wrap: anywhere; background: #f5f5f5; padding: 10px; border-radius: 6px; font-size: 12px; }
+  .muted { color: #777; font-size: 13px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>NFC Demo</h1>
+
+  <h2>Write</h2>
+  <textarea id="text" placeholder="Text to write"></textarea>
+  <input id="url" type="url" placeholder="https://example.com" style="margin-top:8px">
+  <div class="row">
+    <button id="write">Write to tag</button>
+  </div>
+
+  <h2>Read</h2>
+  <div class="row">
+    <button id="read">Read tag</button>
+    <button id="stop" disabled>Stop</button>
+  </div>
+  <div id="status" class="muted">Ready.</div>
+  <div id="results"></div>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+let controller;
+
+function setStatus(message) {
+  $('status').textContent = message;
+}
+
+function checkNFC() {
+  if (!('NDEFReader' in window)) {
+    setStatus('Web NFC is not supported in this browser. Use Chrome on Android over HTTPS.');
+    return false;
+  }
+  return true;
+}
+
+$('write').addEventListener('click', async () => {
+  if (!checkNFC()) return;
+
+  const text = $('text').value;
+  const url = $('url').value.trim();
+  if (!text.trim() && !url) {
+    setStatus('Enter text or a URL first.');
+    return;
+  }
+
+  try {
+    if (url) new URL(url);
+    const records = [];
+    if (text.trim()) records.push({ recordType: 'text', data: text });
+    if (url) records.push({ recordType: 'url', data: url });
+
+    setStatus('Hold your NFC tag near the device…');
+    await new NDEFReader().write({ records });
+    setStatus('Written successfully.');
+  } catch (error) {
+    setStatus(error.message);
+  }
+});
+
+$('read').addEventListener('click', async () => {
+  if (!checkNFC()) return;
+
+  try {
+    controller = new AbortController();
+    const reader = new NDEFReader();
+
+    reader.addEventListener('reading', event => {
+      const message = event.message;
+      $('results').replaceChildren();
+
+      const info = document.createElement('div');
+      info.className = 'record';
+      info.innerHTML = '<strong>Tag information</strong>';
+      addLine(info, 'Serial number', event.serialNumber || 'Not available');
+      addLine(info, 'Records', message.records.length);
+      addLine(info, 'Scanned at', new Date().toLocaleString());
+      $('results').append(info);
+
+      message.records.forEach((record, index) => {
+        const item = document.createElement('div');
+        item.className = 'record';
+        const title = document.createElement('strong');
+        title.textContent = `Record ${index + 1}`;
+        item.append(title);
+
+        addLine(item, 'Type', record.recordType);
+        addLine(item, 'ID', record.id || '—');
+        addLine(item, 'MIME type', record.mediaType || '—');
+        addLine(item, 'Encoding', record.encoding || '—');
+        addLine(item, 'Language', record.lang || '—');
+
+        const bytes = new Uint8Array(record.data || new ArrayBuffer(0));
+        addLine(item, 'Size', `${bytes.length} bytes`);
+
+        let decoded = '';
+        try {
+          if (record.recordType === 'text' && bytes.length) {
+            const langLength = bytes[0] & 0x3f;
+            decoded = new TextDecoder(bytes[0] & 0x80 ? 'utf-16' : 'utf-8')
+              .decode(bytes.slice(1 + langLength));
+          } else if (bytes.length) {
+            decoded = new TextDecoder().decode(bytes);
+          }
+        } catch {
+          decoded = '[Unable to decode as text]';
+        }
+
+        addLine(item, 'Data', decoded || '[No text data]');
+
+        const raw = document.createElement('pre');
+        raw.textContent = 'Hex: ' + Array.from(bytes, b => b.toString(16).padStart(2, '0')).join(' ');
+        item.append(raw);
+        $('results').append(item);
+      });
+
+      setStatus('Tag read successfully.');
+    }, { signal: controller.signal });
+
+    reader.addEventListener('readingerror', () => setStatus('Could not read this tag.'), {
+      signal: controller.signal
+    });
+
+    await reader.scan({ signal: controller.signal });
+    $('read').disabled = true;
+    $('stop').disabled = false;
+    setStatus('Scanning… Hold a tag near your device.');
+  } catch (error) {
+    setStatus(error.message);
+    stopReading();
+  }
+});
+
+function addLine(parent, label, value) {
+  const line = document.createElement('div');
+  line.textContent = `${label}: ${value}`;
+  parent.append(line);
+}
+
+function stopReading() {
+  if (controller) controller.abort();
+  controller = null;
+  $('read').disabled = false;
+  $('stop').disabled = true;
+}
+
+$('stop').addEventListener('click', () => {
+  stopReading();
+  setStatus('Scanning stopped.');
+});
+
+if (!('NDEFReader' in window)) {
+  setStatus('Web NFC requires a supported browser, such as Chrome on Android, and HTTPS.');
+}
+</script>
+</body>
+</html>
