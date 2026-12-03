@@ -62,6 +62,7 @@ function checkNFC() {
 }
 
 $('write').addEventListener('click', async () => {
+  $('results').replaceChildren();
   if (!checkNFC()) return;
 
   const text = $('text').value;
@@ -86,6 +87,7 @@ $('write').addEventListener('click', async () => {
 });
 
 $('read').addEventListener('click', async () => {
+  $('results').replaceChildren();
   if (!checkNFC()) return;
 
   try {
@@ -117,18 +119,17 @@ $('read').addEventListener('click', async () => {
         addLine(item, 'Encoding', record.encoding || '—');
         addLine(item, 'Language', record.lang || '—');
 
-        const bytes = new Uint8Array(record.data || new ArrayBuffer(0));
+        const view = record.data
+        const bytes = view ? new Uint8Array(view.buffer, view.byteOffset, view.byteLength) : new Uint8Array(0);
         addLine(item, 'Size', `${bytes.length} bytes`);
 
         let decoded = '';
         try {
-          if (record.recordType === 'text' && bytes.length) {
-            const langLength = bytes[0] & 0x3f;
-            decoded = new TextDecoder(bytes[0] & 0x80 ? 'utf-16' : 'utf-8')
-              .decode(bytes.slice(1 + langLength));
-          } else if (bytes.length) {
-            decoded = new TextDecoder().decode(bytes);
-          }
+           if (record.recordType === 'text') {
+             decoded = new TextDecoder(record.encoding || 'utf-8').decode(view);
+           } else if (bytes.length) {
+             decoded = new TextDecoder().decode(bytes);
+           }
         } catch {
           decoded = '[Unable to decode as text]';
         }
