@@ -1,0 +1,127 @@
+<!doctype html>
+<html>
+
+<head>
+    <title>dropbox-api</title>
+</head>
+
+<body>
+    <a href="./">
+        <h1>dropbox-api</h1>
+    </a>
+    <input type="text" id="redirect_uri" />
+    <input type="text" id="client_id" />
+    <section class="container main">
+        <p>This example shows how to use PKCE in the browser</p>
+        <div id="pre-auth-section" style="display:none;">
+            <button id="start-auth">Start PKCE Auth Flow</button>
+            <p class="info">Once authenticated, it will use the access token to list the files in your root directory.</p>
+        </div>
+
+        <div id="authed-section" style="display:none;">
+            <p>You have successfully authenticated. Below are the contents of your root directory. They were fetched using the SDK and access token.</p>
+            <pre id="files" style="overflow: auto;width: 100%;"></pre>
+            <pre id="errors"></pre>
+        </div>
+    </section>
+
+    <script>
+        document.getElementById("redirect_uri").value = window.localStorage.getItem('redirect_uri') || "http://localhost:8000"
+        document.getElementById("client_id").value = window.localStorage.getItem('client_id') || "client_id"
+
+        // Generate a random code verifier
+        function generateCodeVerifier() {
+            const randomBytes = new Uint8Array(32);
+            crypto.getRandomValues(randomBytes);
+
+            return btoa(String.fromCharCode(...randomBytes))
+                .replace(/\+/g, '-')
+                .replace(/\//g, '_')
+                .replace(/=/g, '');
+        }
+
+        // Generate SHA-256 code challenge
+        async function generateCodeChallenge(verifier) {
+            const encoder = new TextEncoder();
+
+            const data = encoder.encode(verifier);
+
+            const digest = await crypto.subtle.digest('SHA-256', data);
+
+            return btoa(String.fromCharCode(...new Uint8Array(digest)))
+                .replace(/\+/g, '-')
+                .replace(/\//g, '_')
+                .replace(/=/g, '');
+        }
+        function getParams() {
+            const REDIRECT_URI = document.getElementById("redirect_uri").value;
+            window.localStorage.setItem('redirect_uri', REDIRECT_URI)
+            const CLIENT_ID = document.getElementById("client_id").value;
+            window.localStorage.setItem('client_id', CLIENT_ID)
+            return { REDIRECT_URI, CLIENT_ID }
+        }
+        document.getElementById("start-auth").onclick = async () => {
+            const { REDIRECT_URI, CLIENT_ID } = getParams()
+            const codeVerifier = generateCodeVerifier();
+            const codeChallenge = await generateCodeChallenge(codeVerifier);
+
+            // Save verifier for later token exchange
+            sessionStorage.setItem('codeVerifier', codeVerifier);
+              const params = new URLSearchParams({
+                    response_type: 'code',
+                    client_id: CLIENT_ID,
+                    redirect_uri: REDIRECT_URI,
+                    token_access_type: 'offline',
+                    code_challenge_method: 'S256',
+                    code_challenge: codeChallenge
+                });
+
+              window.location.href = `https://www.dropbox.com/oauth2/authorize?${params}`;
+        };
+
+        function showPageSection(elementId) {
+            document.getElementById(elementId).style.display = 'block';
+        }
+        async function authAndList() {
+            const { REDIRECT_URI, CLIENT_ID } = getParams()
+            showPageSection('authed-section');
+            const codeVerifier = window.sessionStorage.getItem('codeVerifier')
+            const tokenUrl = `https://api.dropboxapi.com/oauth2/token?grant_type=authorization_code&code=${code}&client_id=${CLIENT_ID}&code_verifier=${codeVerifier}&redirect_uri=${REDIRECT_URI}`;
+            var container = document.getElementById('files');
+            try {
+                const respToken = await fetch(tokenUrl, {
+                    "method": "POST",
+                });
+                const jsonToken = await respToken.json();
+                const { access_token } = jsonToken
+                const resp = await fetch("https://api.dropboxapi.com/2/files/list_folder", {
+                    "headers": {
+                        "Content-Type": "application/json",
+                        "Authorization": `Bearer ${access_token}`,
+                    },
+                    "referrer": "http://localhost:8000/",
+                    "body": "{\"path\":\"\"}",
+                    "method": "POST",
+                });
+                try {
+                    const json = await resp.clone().json();
+                    var filesContainer = document.getElementById('files');
+                    filesContainer.innerHTML = JSON.stringify(json, null, 4);
+                } catch(e) {
+                    const text = await resp.text();
+                    container.innerHTML += text;
+                }
+            } catch(error) {
+                container.innerHTML += JSON.stringify(error.error || error, null, 4);
+            }
+        }
+        const code = new URLSearchParams(window.location.search).get("code");
+        if (!!code) {
+            authAndList();
+        } else {
+            showPageSection('pre-auth-section');
+        }
+    </script>
+</body>
+
+</html>
