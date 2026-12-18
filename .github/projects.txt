@@ -58,3 +58,4 @@ js-france-cities
 svelte-foruiz-front
 html-js-nfc
 html-dropbox-oauth
+html-upload-camera

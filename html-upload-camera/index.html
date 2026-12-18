@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<title>Camera Capture</title>
+
+<style>
+    * { box-sizing: border-box; }
+
+    body {
+        margin: 0;
+        background: #111827;
+        color: white;
+        font-family: system-ui, sans-serif;
+        min-height: 100vh;
+    }
+
+    .app {
+        min-height: 100vh;
+        display: flex;
+        flex-direction: column;
+        max-width: 700px;
+        margin: auto;
+    }
+
+    .header {
+        padding: 18px;
+        text-align: center;
+        font-size: 20px;
+        font-weight: 700;
+    }
+
+    .url-container {
+        padding: 12px 16px;
+        background: #1f2937;
+    }
+
+    .url-container label {
+        display: block;
+        font-size: 13px;
+        color: #9ca3af;
+        margin-bottom: 7px;
+    }
+
+    .url-input {
+        width: 100%;
+        padding: 12px;
+        border-radius: 8px;
+        border: 1px solid #4b5563;
+        background: #111827;
+        color: white;
+        font-size: 14px;
+        outline: none;
+    }
+
+    .url-input:focus {
+        border-color: #3b82f6;
+    }
+
+    .camera-container {
+        position: relative;
+        flex: 1;
+        min-height: 400px;
+        background: black;
+        overflow: hidden;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+    }
+
+    video {
+        width: 100%;
+        height: 100%;
+        position: absolute;
+        object-fit: cover;
+    }
+
+    .camera-overlay {
+        position: absolute;
+        bottom: 25px;
+        width: 100%;
+        display: flex;
+        justify-content: center;
+        align-items: center;
+    }
+
+    .capture-btn {
+        width: 82px;
+        height: 82px;
+        border-radius: 50%;
+        border: 5px solid white;
+        background: transparent;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        transition: transform 0.15s;
+    }
+
+    .capture-btn:active {
+        transform: scale(0.9);
+    }
+
+    .capture-btn span {
+        width: 62px;
+        height: 62px;
+        background: white;
+        border-radius: 50%;
+    }
+
+    .capture-btn:disabled {
+        opacity: 0.5;
+        cursor: wait;
+    }
+
+    .error {
+        display: none;
+        background: #991b1b;
+        padding: 12px;
+        margin: 12px;
+        border-radius: 8px;
+        font-size: 14px;
+    }
+
+    .gallery {
+        padding: 16px;
+        background: #1f2937;
+    }
+
+    .gallery-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin-bottom: 12px;
+        font-weight: 600;
+    }
+
+    .photos {
+        display: flex;
+        gap: 12px;
+        overflow-x: auto;
+        padding-bottom: 8px;
+    }
+
+    .photo {
+        flex-shrink: 0;
+        width: 90px;
+    }
+
+    .photo img {
+        width: 90px;
+        height: 90px;
+        object-fit: cover;
+        border-radius: 10px;
+    }
+
+    .photo-status {
+        font-size: 11px;
+        text-align: center;
+        margin-top: 5px;
+        color: #9ca3af;
+    }
+
+    .photo-status.success { color: #4ade80; }
+    .photo-status.failed { color: #f87171; }
+
+    .footer {
+        padding: 12px;
+        text-align: center;
+        color: #9ca3af;
+        font-size: 12px;
+    }
+</style>
+</head>
+
+<body>
+
+<div class="app">
+
+    <header class="header">
+        📸 Photo Capture
+    </header>
+
+    <div class="url-container">
+        <label for="uploadUrl">Upload destination URL</label>
+        <input
+            id="uploadUrl"
+            class="url-input"
+            type="url"
+            placeholder="https://example.com/api/upload"
+            value="/api/upload"
+        >
+    </div>
+
+    <div class="camera-container">
+        <video id="camera" autoplay playsinline></video>
+
+        <div class="camera-overlay">
+            <button id="capture" class="capture-btn" aria-label="Take photo">
+                <span></span>
+            </button>
+        </div>
+    </div>
+
+    <div id="error" class="error"></div>
+
+    <section class="gallery">
+        <div class="gallery-header">
+            <span>Captured photos</span>
+            <span id="photoCount">0 photos</span>
+        </div>
+
+        <div id="previews" class="photos"></div>
+    </section>
+
+    <footer class="footer">
+        Tap the button to capture and upload a photo.
+    </footer>
+
+</div>
+
+<canvas id="canvas" hidden></canvas>
+
+<script>
+const video = document.getElementById("camera");
+const canvas = document.getElementById("canvas");
+const errorDiv = document.getElementById("error");
+const previews = document.getElementById("previews");
+const captureBtn = document.getElementById("capture");
+const photoCount = document.getElementById("photoCount");
+const uploadUrl = document.getElementById("uploadUrl");
+
+let capturedCount = 0;
+
+function displayError(message) {
+    errorDiv.textContent = message;
+    errorDiv.style.display = "block";
+}
+
+function clearError() {
+    errorDiv.textContent = "";
+    errorDiv.style.display = "none";
+}
+
+async function startCamera() {
+    try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+            video: {
+                facingMode: "environment",
+                width: { ideal: 1920 },
+                height: { ideal: 1080 }
+            },
+            audio: false
+        });
+
+        video.srcObject = stream;
+
+    } catch (error) {
+        displayError("Unable to access camera: " + error.message);
+        console.error(error);
+    }
+}
+
+async function capturePhoto() {
+    try {
+        clearError();
+
+        const url = uploadUrl.value.trim();
+
+        if (!url) {
+            throw new Error("Please specify an upload URL.");
+        }
+
+        if (!video.videoWidth || !video.videoHeight) {
+            throw new Error("Camera is not ready yet.");
+        }
+
+        captureBtn.disabled = true;
+
+        canvas.width = video.videoWidth;
+        canvas.height = video.videoHeight;
+
+        const ctx = canvas.getContext("2d");
+        ctx.drawImage(video, 0, 0);
+
+        const blob = await new Promise((resolve, reject) => {
+            canvas.toBlob(blob => {
+                if (blob) resolve(blob);
+                else reject(new Error("Photo capture failed."));
+            }, "image/jpeg", 0.90);
+        });
+
+        capturedCount++;
+
+        const photo = document.createElement("div");
+        photo.className = "photo";
+
+        const img = document.createElement("img");
+        img.src = URL.createObjectURL(blob);
+
+        const status = document.createElement("div");
+        status.className = "photo-status";
+        status.textContent = "Uploading...";
+
+        photo.appendChild(img);
+        photo.appendChild(status);
+
+        previews.prepend(photo);
+
+        photoCount.textContent =
+            capturedCount + (capturedCount === 1 ? " photo" : " photos");
+
+        // Multipart upload
+        const formData = new FormData();
+        formData.append("image", blob, `photo-${capturedCount}.jpg`);
+
+        const response = await fetch(url, {
+            method: "POST",
+            body: formData
+        });
+
+        if (!response.ok) {
+            throw new Error(`Upload failed: HTTP ${response.status}`);
+        }
+
+        status.textContent = "✓ Uploaded";
+        status.classList.add("success");
+
+    } catch (error) {
+        displayError(error.message);
+        console.error(error);
+
+    } finally {
+        captureBtn.disabled = false;
+    }
+}
+
+captureBtn.addEventListener("click", capturePhoto);
+
+startCamera();
+</script>
+
+</body>
+</html>
