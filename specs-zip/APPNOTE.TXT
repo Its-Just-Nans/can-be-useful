@@ -1,8 +1,8 @@
 File:    APPNOTE.TXT - .ZIP File Format Specification
-Version: 6.3.10 
-Status: FINAL - replaces version 6.3.9
-Revised: Nov 01, 2022
-Copyright (c) 1989 - 2014, 2018, 2019, 2020, 2022 PKWARE Inc., All Rights Reserved.
+Version: 6.3.11 
+Status: PRELIMINARY - replaces version 6.3.10
+Revised: Nov 06, 2026
+Copyright (c) 1989 - 2014, 2018, 2019, 2020, 2022, 2026 PKWARE Inc., All Rights Reserved.
 
 1.0 Introduction
 ---------------
@@ -232,6 +232,18 @@ Copyright (c) 1989 - 2014, 2018, 2019, 2020, 2022 PKWARE Inc., All Rights Reserv
                   (thanks to Armijn Hemel @tjaldur.nl for forwarding info
                   on several of the Header ID's)
 
+   6.3.11        -Added info on Third Party Extra Field 
+                  mapping for 0x9101 and compressed-encryption          
+                  marker 91
+
+                 -Corrected minor typos in sections 4.5.17, 4.5.18,
+                  and 4.5.19
+
+                 -Added placeholder for compression method 92
+                  and extra field 0x9903.
+
+                 -Added notice of IPA file use of compression
+                  method 99 for LZFSE.
 
 
 3.0 Notations
@@ -874,6 +886,8 @@ Copyright (c) 1989 - 2014, 2018, 2019, 2020, 2022 PKWARE Inc., All Rights Reserv
        18 - File is compressed using IBM TERSE (new)
        19 - IBM LZ77 z Architecture 
        20 - deprecated (use method 93 for zstd)
+       91 - Visware LLC ZIP Extractor Encryption (ZEE)
+       92 - proprietary                          
        93 - Zstandard (zstd) Compression 
        94 - MP3 Compression 
        95 - XZ Compression 
@@ -1119,7 +1133,7 @@ Copyright (c) 1989 - 2014, 2018, 2019, 2020, 2022 PKWARE Inc., All Rights Reserv
 
       0x0001        Zip64 extended information extra field
       0x0007        AV Info
-      0x0008        Reserved for extended language encoding data (PFS)
+      0x0008        Reserved for extended language encoding data (EFS)
                     (see APPENDIX D)
       0x0009        OS/2
       0x000a        NTFS 
@@ -1514,7 +1528,7 @@ Value     Size      Description
         TData is a variable length, variable content field.  It holds
         information about encryptions and/or encryption key sources.
         Contact PKWARE for information on current TData structures.
-        Information in this "extra" block may aternatively be placed
+        Information in this "extra" block may alternatively be placed
         within comment fields.  Refer to the section in this document 
         entitled "Incorporating PKWARE Proprietary Technology into Your 
         Product" for more information.
@@ -1531,7 +1545,7 @@ Value     Size      Description
         TData is a variable length, variable content field.  It holds
         information about encryptions and/or encryption key sources.
         Contact PKWARE for information on current TData structures.
-        Information in this "extra" block may aternatively be placed
+        Information in this "extra" block may alternatively be placed
         within comment fields.  Refer to the section in this document 
         entitled "Incorporating PKWARE Proprietary Technology into Your 
         Product" for more information.
@@ -1548,7 +1562,7 @@ Value     Size      Description
         TData is a variable length, variable content field.  It holds
         information about encryptions and/or encryption key sources.
         Contact PKWARE for information on current TData structures.
-        Information in this "extra" block may aternatively be placed
+        Information in this "extra" block may alternatively be placed
         within comment fields.  Refer to the section in this document 
         entitled "Incorporating PKWARE Proprietary Technology into Your 
         Product" for more information.
@@ -1593,14 +1607,16 @@ Value     Size      Description
           0x756e        ASi UNIX
           0x7855        Info-ZIP UNIX (new)
           0x7875        Info-ZIP UNIX (newer UID/GID)
+          0x9101        Visware LLC ZIP Extractor Encryption (ZEE)
+          0x9901        AE-x encryption structure (see APPENDIX E)
+          0x9902        unknown
+          0x9903        proprietary
           0xa11e        Data Stream Alignment (Apache Commons-Compress)
           0xa220        Microsoft Open Packaging Growth Hint
           0xcafe        Java JAR file Extra Field Header ID
           0xd935        Android ZIP Alignment Extra Field        
           0xe57a        Korean ZIP code page info
           0xfd4a        SMS/QDOS
-          0x9901        AE-x encryption structure (see APPENDIX E)
-          0x9902        unknown
 
 
    Detailed descriptions of Extra Fields defined by third 
@@ -1852,6 +1868,40 @@ Value     Size      Description
        alignment.  It can be changed at any time when the offset or required 
        alignment changes. (see https://issues.apache.org/jira/browse/COMPRESS-391)
 
+    4.6.12 -Visware LLC ZIP Extractor Encryption (0x9101):                      
+
+      The ZEE extra block for ZIP Extractor Encryption has the following 
+      layout.  The local-header and central-header values are identical.  
+      All integers are in Intel low-byte/high-byte order.  
+
+        Value         Size        Description                                
+        -----         ----        -----------                                
+        0x9101        2 bytes     Header ID
+        0x0008        2 bytes     Data size
+        "ZE"          2 bytes     Signature (bytes 0x5A 0x45)
+        SuiteID       2 bytes     Suite identifier
+        Method        2 bytes     Actual compression method
+        Flags         2 bytes     Actual compression flags
+
+      SuiteID is 1 for ZEE-1 version of this extra block format.
+      Method holds the method applied before encryption 
+      (0, 8, 9, 12, 14 or 93).  Flags holds general purpose bit 
+      flag bits 1 and 2 as section 4.4.4 defines them for that 
+      method, and is zero where those bits are undefined.  All
+      other Flags bits MUST be zero.
+
+      ZEE-1 identifies a structure for authenticated, password-based
+      ZIP file contents. A ZEE regular file is stored with compression
+      method 91.  The actual compression method is recorded in this
+      extra block.  This extra block MUST appear exactly once in the 
+      local-header and exactly once in the central-header record for 
+      a file.
+
+      More detail on using ZIP Extractor Encryption is available
+      than can be included here.  Information on using this method
+      is available from Visware LLC at
+ 
+          https://zipextractor.app/docs/zee.html    
 
 4.7 Manifest Files
 ------------------
@@ -3795,4 +3845,9 @@ E.6 Two versions are defined for the 0x9901 structure.
    (section 4.4.7). 
 
    E.6.2 Version 2 stores a value of 0 in the CRC-32 field.
+
+E.7 Caution, if the ZIP file you are processing is an
+Apple(r) IPA packaging file, method 99 may indicate LZFSE compression
+is in use.
+
 
